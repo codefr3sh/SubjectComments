@@ -1,5 +1,5 @@
 {He_She} does not pay enough attention during lessons. 
-{He_She} will benifit from paying more attention in class. 
+{He_She} will benefit from paying more attention in class. 
 {He_She} is talkative at times, and should pay more attention in class. 
 {He_She} is talkative at times, and should pay more attention during lessons. 
 {He_She} does not concentrate enough during lessons. 

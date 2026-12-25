@@ -25,6 +25,7 @@ import os
 import xlsxwriter
 import yagmail
 import shutil
+from datetime import datetime
 from creds import *  # Used for mail address and password
 
 
@@ -57,9 +58,16 @@ ATTACH_LIST = []
 # TODO: Investigate proper variable name best practices and refactor code
 
 def main():
+    create_directories()
+    processed_csvs = []
+    class_dirs = []
+
     # Iterate through CSV files in input directory
-    for file in Path(CSV_DIR).glob("*.csv"):
+    for file in sorted(Path(CSV_DIR).glob("*.csv")):
         class_path = file.name[:-4]
+        if not is_supported_class(class_path):
+            print(f"Warning: skipped {file.name}, the filename must contain ENG and either FAL or HL")
+            continue
         df = csv_to_dataframe(file)
 
         # Create variables to point to the locations of the first assignment and the final mark
@@ -68,19 +76,24 @@ def main():
 
         # Check whether output directory exists, create it if it does not exist
         validate_output_directory(OUT_DIR, class_path)
+        class_dir = os.path.join(OUT_DIR, class_path)
+        remove_txt_files(class_dir)
 
         # Iterate through the data in the Pandas dataframe and create subject comments based on specified criteria
         for row in df.itertuples(index=False):
             txt_file_s = txt_file_string(OUT_DIR, class_path, row.Surname, row.Nickname, row.Number)
-            with open(txt_file_s, 'a+') as txt_f:
+            with open(txt_file_s, 'w') as txt_f:
                 sname = row.Nickname
                 # Check gender of student and assign correct pronouns
-                boy_girl = pn_boy_girl(str(row.Sex).upper())
-                he_she = pn_he_she(str(row.Sex).upper())
-                He_She = pn_He_She(str(row.Sex).upper())
-                him_her = pn_him_her(str(row.Sex).upper())
-                his_her = pn_his_her(str(row.Sex).upper())
-                His_Her = pn_His_Her(str(row.Sex).upper())
+                gender = str(row.Sex).strip().upper()
+                if gender not in ("M", "F"):
+                    txt_f.write("!!!CHECK SEX, PRONOUNS MAY BE WRONG!!! - ")
+                boy_girl = pn_boy_girl(gender)
+                he_she = pn_he_she(gender)
+                He_She = pn_He_She(gender)
+                him_her = pn_him_her(gender)
+                his_her = pn_his_her(gender)
+                His_Her = pn_His_Her(gender)
 
                 # Check if ENG is in the filename, if it is, continue to check for FAL and HL
                 # This leaves room to check for other subjects as well in the future
@@ -96,21 +109,59 @@ def main():
                 disrupt_com(row, txt_f, sname, he_she, He_She, his_her, His_Her, him_her, boy_girl)
                 read_com(row, txt_f, sname, he_she, He_She, his_her, His_Her, him_her, boy_girl)
 
+        processed_csvs.append(file)
+        class_dirs.append(class_dir)
+
+    if not processed_csvs:
+        print("No CSV files to process")
+        return
+
     # Write outputs to an excel file and delete the intermediate TXT data
-    subfolder_name = [f.name for f in os.scandir(OUT_DIR) if f.is_dir()]
-    subfolder_path = [f.path for f in os.scandir(OUT_DIR) if f.is_dir()]
-    txt_to_xls(subfolder_name, subfolder_path)
+    txt_to_xls([os.path.basename(d) for d in class_dirs], class_dirs)
 
     # Create list of attachments to send and send the mail
-    attachment_list()
-    send_mail()
+    attachment_list(class_dirs)
+    if not send_mail():
+        print("Nothing was archived. The comments are in the OUTPUT folder and the CSV files are still in place.")
+        return
 
     # Move contents of Comment Output and CSV to an Archive Folder
-    move_to_archive()
-    csv_to_archive()
+    # The timestamp keeps files from earlier runs with the same class name
+    timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    move_to_archive(class_dirs, timestamp)
+    csv_to_archive(processed_csvs, timestamp)
 
 
 # Helper Functions
+# Create the working folders if they do not exist
+def create_directories():
+    for directory in (CSV_DIR, OUT_DIR, ARCHIVE_DIR, CSV_ARCHIVE_DIR):
+        os.makedirs(directory, exist_ok=True)
+
+
+# Check that the filename identifies a subject and level that comments can be generated for
+def is_supported_class(class_path_p):
+    name = class_path_p.upper()
+    return "ENG" in name and ("FAL" in name or "HL" in name)
+
+
+# Remove TXT files left behind by an earlier run that did not finish
+def remove_txt_files(class_dir_p):
+    for file in Path(class_dir_p).glob("*.txt"):
+        os.remove(file)
+
+
+# Marks must be fractions from 0 to 1. Returns None if the mark is blank or "A" (absent),
+# and raises a ValueError if it is not a valid mark.
+def parse_mark(mark_p):
+    if pd.isna(mark_p) or str(mark_p).strip().upper() in ("", "A"):
+        return None
+    mark = float(mark_p)
+    if not 0 <= mark <= 1:
+        raise ValueError(f"Mark out of range: {mark_p}")
+    return mark
+
+
 # Function to create text file string
 def txt_file_string(txt_dir_p, class_path_p, surname_p, nickname_p, number_p):
     return str(f"{txt_dir_p}/{class_path_p}/{surname_p}_{nickname_p}_{number_p}.txt")
@@ -189,11 +240,18 @@ def gen_eng_hl(f_mark_p, txt_f_p, sname_p, he_she_p, He_She_p, him_her_p, his_he
 
 # Function to determine the subject, and if it is a language subject, whether it is Home Language or Additional Language
 def check_sub(class_path, row, txt_f, sname, he_she, He_She, him_her, his_her, His_Her, boy_girl):
+    try:
+        f_mark = parse_mark(row.FINAL)
+    except ValueError:
+        txt_f.write(f"!!!CHECK FINAL MARK ({row.FINAL})!!! - ")
+        return
+    if f_mark is None:
+        f_mark = "A"
     if "ENG" in class_path.upper():
         if "FAL" in class_path.upper():
-            gen_eng_fal(row.FINAL, txt_f, sname, he_she, He_She, him_her, his_her, His_Her, boy_girl)
+            gen_eng_fal(f_mark, txt_f, sname, he_she, He_She, him_her, his_her, His_Her, boy_girl)
         elif "HL" in class_path.upper():
-            gen_eng_hl(row.FINAL, txt_f, sname, he_she, He_She, him_her, his_her, His_Her, boy_girl)
+            gen_eng_hl(f_mark, txt_f, sname, he_she, He_She, him_her, his_her, His_Her, boy_girl)
 
 
 # Function to determine whether student failed a task, writes output to file
@@ -201,9 +259,12 @@ def fail_task(f_task, f_index, df, row, txt_f, sname, he_she, He_She, his_her, H
     assignment_count = f_task
     while assignment_count < f_index:
         ass_name = str(df.columns[assignment_count])
-        if str(row[assignment_count]) == "A":
-            pass
-        elif float(row[assignment_count]) < .4:
+        try:
+            mark = parse_mark(row[assignment_count])
+        except ValueError:
+            txt_f.write(f"!!!CHECK MARK FOR {ass_name} ({row[assignment_count]})!!! - ")
+            mark = None
+        if mark is not None and mark < .4:
             txt_f.write(rand_line(ASS_F, sname, he_she, He_She, his_her, His_Her, him_her, boy_girl, ass_name))
         assignment_count += 1
 
@@ -235,14 +296,16 @@ def read_com(row, txt_f, sname, he_she, He_She, his_her, His_Her, him_her, boy_g
 def rand_line(f_name, s_name_p, he_she_p, He_She_p, his_her_p, His_Her_p, him_her_p, boy_girl_p, ass_name_p=""):
     with open(f_name) as in_file:
         lines = in_file.read().splitlines()
-        return random.choice(lines).format(sname=s_name_p,
-                                           he_she=he_she_p,
-                                           He_She=He_She_p,
-                                           his_her=his_her_p,
-                                           His_Her=His_Her_p,
-                                           him_her=him_her_p,
-                                           boy_girl=boy_girl_p,
-                                           ass_name=ass_name_p)
+        comment = random.choice(lines).strip().format(sname=s_name_p,
+                                                      he_she=he_she_p,
+                                                      He_She=He_She_p,
+                                                      his_her=his_her_p,
+                                                      His_Her=His_Her_p,
+                                                      him_her=him_her_p,
+                                                      boy_girl=boy_girl_p,
+                                                      ass_name=ass_name_p)
+        # End with one space so that comments do not run into each other
+        return comment + " "
 
 
 # Function to write output to XLSX file and remove TXT files
@@ -266,14 +329,12 @@ def txt_to_xls(subname, subpath):
 
 
 # Function to create list of attachments to mail
-def attachment_list():
-    for root, dirs, files in os.walk(OUT_DIR):
-        for file in files:
-            if file.endswith(".xlsx"):
-                ATTACH_LIST.append(os.path.join(root, file))
+def attachment_list(class_dirs_p):
+    for class_dir in class_dirs_p:
+        ATTACH_LIST.append(os.path.join(class_dir, f"{os.path.basename(class_dir)}.xlsx"))
 
 
-# Function to send the email to the end-user
+# Function to send the email to the end-user, returns True if it was sent
 def send_mail():
     try:
         # initializing the server connection
@@ -284,29 +345,22 @@ def send_mail():
                  contents=mail_body,
                  attachments=ATTACH_LIST)
         print("Email sent successfully")
-    except:
-        print("Error, email was not sent")
-
-
-# Function to return a list of all subfolders in comment_output folder
-def fast_scandir(dirname):
-    subfolders = [f.path for f in os.scandir(dirname) if f.is_dir()]
-    for dirname in list(subfolders):
-        subfolders.extend(fast_scandir(dirname))
-    return subfolders
+        return True
+    except Exception as error:
+        print(f"Error, email was not sent: {error!r}")
+        return False
 
 
 # Function to move Comment XLS files to an archive folder after the mail was sent
-def move_to_archive():
-    dir_list = fast_scandir(OUT_DIR)
-    for d in dir_list:
-        shutil.move(d, ARCHIVE_DIR)
+def move_to_archive(class_dirs_p, timestamp_p):
+    for class_dir in class_dirs_p:
+        shutil.move(class_dir, os.path.join(ARCHIVE_DIR, f"{os.path.basename(class_dir)}_{timestamp_p}"))
 
 
 # Move input CSV files to an Archive folder
-def csv_to_archive():
-    for file in Path(CSV_DIR).glob("*.csv"):
-        shutil.move(file, CSV_ARCHIVE_DIR)
+def csv_to_archive(csv_files_p, timestamp_p):
+    for file in csv_files_p:
+        shutil.move(str(file), os.path.join(CSV_ARCHIVE_DIR, f"{file.stem}_{timestamp_p}.csv"))
 
 
 # Run main program
