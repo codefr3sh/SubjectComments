@@ -21,11 +21,11 @@ I am very pleased with {sname}'s excellent English marks. Hard work pays off!
 You can be very proud of {sname}'s excellent English marks. Well done! 
 You can be very proud of {sname}'s excellent English marks. Keep it up! 
 You can be very proud of {sname}'s excellent English marks. Hard work pays off! 
-{sname} has earned excellent marks in English and I am proud of {him_her} . Well done! 
-{sname} has earned excellent marks in English and I am proud of {him_her} . Keep it up! 
-{sname} has earned excellent marks in English and I am proud of {him_her} . Keep up the excellent work! 
-{sname} has earned excellent marks in English and I am proud of {him_her} . You are a star! 
-{sname} has earned excellent marks in English and I am proud of {him_her} . Hard work pays off! 
+{sname} has earned excellent marks in English and I am proud of {him_her}. Well done! 
+{sname} has earned excellent marks in English and I am proud of {him_her}. Keep it up! 
+{sname} has earned excellent marks in English and I am proud of {him_her}. Keep up the excellent work! 
+{sname} has earned excellent marks in English and I am proud of {him_her}. You are a star! 
+{sname} has earned excellent marks in English and I am proud of {him_her}. Hard work pays off! 
 Outstanding English results were produced by {sname}, keep it up! 
 Outstanding English results were produced by {sname}, well done! 
 Outstanding English results were produced by {sname}, keep up the excellent work! 
