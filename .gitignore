@@ -148,3 +148,6 @@ dmypy.json
 cython_debug/
 
 DATA/OUTPUT/
+
+# Class lists contain student data
+DATA/CSV_FILES/
